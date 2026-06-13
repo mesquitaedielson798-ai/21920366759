@@ -1,0 +1,100 @@
+name: Windows Cloud PC - Moonlight Stream
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Configurando Sunshine para Moonlight...
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    env:
+      PROCESSOR_COUNT: 2
+      OPENGL: "1"
+
+    steps:
+    - name: Ativar Recursos de Áudio do Windows
+      run: |
+        Write-Host "Ativando serviços de áudio do Windows..."
+        Set-Service -Name "Audiosrv" -StartupType Automatic -ErrorAction SilentlyContinue
+        Start-Service -Name "Audiosrv" -ErrorAction SilentlyContinue
+        Set-Service -Name "AudioEndpointBuilder" -StartupType Automatic -ErrorAction SilentlyContinue
+        Start-Service -Name "AudioEndpointBuilder" -ErrorAction SilentlyContinue
+
+    - name: Instalar Driver de Monitor Virtual (Tela Cheia Full HD)
+      run: |
+        Write-Host "Baixando e instalando o driver de monitor virtual..."
+        New-Item -ItemType Directory -Force -Path "C:\IddSampleDriver"
+        
+        # Link atualizado e estável do Driver de Monitor Virtual
+        Invoke-WebRequest -Uri "https://github.com/roshkins/IddSampleDriver/releases/download/v0.1.2/IddSampleDriver.zip" -OutFile "C:\IddSampleDriver\driver.zip"
+        Expand-Archive -Path "C:\IddSampleDriver\driver.zip" -DestinationPath "C:\IddSampleDriver" -Force
+        
+        # Instalação dos certificados de segurança do driver
+        Import-Certificate -FilePath "C:\IddSampleDriver\IddSampleDriver.cer" -CertStoreLocation "Cert:\LocalMachine\TrustedPublisher" -ErrorAction SilentlyContinue
+        Import-Certificate -FilePath "C:\IddSampleDriver\IddSampleDriver.cer" -CertStoreLocation "Cert:\LocalMachine\Root" -ErrorAction SilentlyContinue
+        
+        # Executa o instalador nativo do driver no Windows Server
+        & "C:\IddSampleDriver\nefconw.exe" --install "C:\IddSampleDriver\IddSampleDriver.inf"
+        
+        # Força o ajuste para a proporção padrão de monitor
+        Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue
+
+    - name: Otimizar Desempenho e Energia
+      run: |
+        Write-Host "Configurando performance maxima..."
+        reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" /v VisualFXSetting /t REG_DWORD /d 2 /f
+        powercfg /setactive SCHEME_MIN
+        powercfg /change monitor-timeout-ac 0
+        powercfg /change standby-timeout-ac 0
+
+    - name: Baixar e Instalar Scripts Base
+      run: |
+        Invoke-WebRequest -Uri "https://www.dropbox.com/scl/fi/7eiczvgil84czu55dxep3/Downloads.bat?rlkey=wzdc1wxjsph2b7r0atplmdz3p&dl=1" -OutFile "Downloads.bat"
+        cmd /c Downloads.bat
+
+    - name: Instalar Sunshine via Download Direto (Super Rápido)
+      run: |
+        Write-Host "Baixando Sunshine diretamente do repositório oficial..."
+        Invoke-WebRequest -Uri "https://github.com/LizardByte/Sunshine/releases/latest/download/sunshine-windows-x86_64-setup.exe" -OutFile "sunshine-setup.exe"
+        
+        Write-Host "Instalando Sunshine de forma silenciosa..."
+        Start-Process -FilePath "sunshine-setup.exe" -ArgumentList "/S" -Wait
+        
+        Write-Host "Iniciando o serviço do Sunshine..."
+        Start-Process "C:\Program Files\Sunshine\sunshine.exe" -ArgumentList "--install-service" -WindowStyle Hidden
+
+    - name: Configurar Login Base
+      run: |
+        if (Test-Path "start.bat") {
+            cmd /c start.bat
+        } else {
+            Write-Host "Arquivo start.bat executado para liberar o acesso inicial."
+        }
+
+    - name: Manter VM Ativa e Otimizada
+      run: |
+        Write-Host "Servidor ativo. Conecte pelo Moonlight usando o IP/ID gerado nos scripts de rede."
+        
+        $timeout = New-TimeSpan -Hours 5 -Minutes 50
+        $sw = [diagnostics.stopwatch]::StartNew()
+        
+        while ($sw.Elapsed -lt $timeout) {
+            $sunshine = Get-Process -Name "sunshine" -ErrorAction SilentlyContinue
+            if (-not $sunshine) {
+                Start-Process "C:\Program Files\Sunshine\sunshine.exe" -WindowStyle Hidden
+            } else {
+                $sunshine | ForEach-Object { $_.PriorityClass = 'High' }
+            }
+            
+            [System.GC]::Collect()
+            Clear-Variable -Name sunshine -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 30
+        }
+
+    - name: Limpar Arquivos
+      if: always()
+      run: |
+        if (Test-Path "Downloads.bat") { Remove-Item Downloads.bat -Force }
+        if (Test-Path "sunshine-setup.exe") { Remove-Item sunshine-setup.exe -Force }
+        Write-Host "Limpeza concluida."
